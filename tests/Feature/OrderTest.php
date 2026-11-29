@@ -2,11 +2,15 @@
 
 namespace Tests\Feature;
 
+use App\Jobs\SendOrderConfirmationEmail;
+use Illuminate\Support\Facades\Queue;
 use App\Models\Product;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
+use App\Models\Order;
+use Illuminate\Support\Carbon;
 
 class OrderTest extends TestCase
 {
@@ -51,6 +55,47 @@ class OrderTest extends TestCase
             'user_id' => $customer->id,
             'status' => 'pending',
         ]);
+    }
+
+    public function test_order_confirmation_email_job_is_dispatched_after_order_creation(): void
+    {
+        Queue::fake();
+
+        $customer = User::factory()->create();
+        $customer->forceFill(['role' => 'customer'])->save();
+
+        Sanctum::actingAs($customer);
+
+        $product = Product::factory()->create([
+            'stock_quantity' => 10,
+            'status' => 'active',
+        ]);
+
+        $response = $this->postJson('/api/orders', [
+            'items' => [
+                [
+                    'product_id' => $product->id,
+                    'quantity' => 2,
+                ],
+            ],
+        ]);
+
+        $response->assertCreated();
+
+        Queue::assertPushed(
+            SendOrderConfirmationEmail::class,
+            function ($job) use ($customer) {
+                return $job->order->user_id === $customer->id;
+            }
+        );
+
+        // Verify retry configuration
+        $job = new SendOrderConfirmationEmail(
+            Order::where('user_id', $customer->id)->latest()->firstOrFail()
+        );
+
+        $this->assertSame(3, $job->tries);
+        $this->assertSame(10, $job->backoff);
     }
 
 
@@ -121,6 +166,88 @@ class OrderTest extends TestCase
         $response = $this->getJson('/api/orders/' . $orderId);
 
         $response->assertForbidden();
+    }
+
+
+    
+    public function test_expired_pending_order_is_cancelled_and_stock_is_restored(): void
+    {
+        $customer = User::factory()->create();
+        $customer->forceFill(['role' => 'customer'])->save();
+
+        Sanctum::actingAs($customer);
+
+        $product = Product::factory()->create([
+            'stock_quantity' => 10,
+            'status' => 'active',
+        ]);
+
+        $response = $this->postJson('/api/orders', [
+            'items' => [
+                [
+                    'product_id' => $product->id,
+                    'quantity' => 2,
+                ],
+            ],
+        ]);
+
+        $response->assertCreated();
+
+        $orderId = $response->json('data.id');
+
+        $order = Order::findOrFail($orderId);
+
+        $order->forceFill([
+            'created_at' => Carbon::now()->subMinutes(31),
+            'updated_at' => Carbon::now()->subMinutes(31),
+        ])->save();
+
+        $this->artisan('orders:cancel-expired')->assertSuccessful();
+
+        $this->assertDatabaseHas('orders', [
+            'id' => $orderId,
+            'status' => 'cancelled',
+        ]);
+
+        $this->assertDatabaseHas('products', [
+            'id' => $product->id,
+            'stock_quantity' => 10,
+        ]);
+    }
+
+
+    
+    public function test_recent_pending_order_is_not_cancelled(): void
+    {
+        $customer = User::factory()->create();
+        $customer->forceFill(['role' => 'customer'])->save();
+
+        Sanctum::actingAs($customer);
+
+        $product = Product::factory()->create([
+            'stock_quantity' => 10,
+            'status' => 'active',
+        ]);
+
+        $response = $this->postJson('/api/orders', [
+            'items' => [
+                [
+                    'product_id' => $product->id,
+                    'quantity' => 2,
+                ],
+            ],
+        ]);
+
+        $response->assertCreated();
+
+        $orderId = $response->json('data.id');
+
+        $this->artisan('orders:cancel-expired')->assertSuccessful();
+
+        $this->assertDatabaseHas('orders', [
+            'id' => $orderId,
+            'status' => 'pending',
+        ]);
     }
 
 

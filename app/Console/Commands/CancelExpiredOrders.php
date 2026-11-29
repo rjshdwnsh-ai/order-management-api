@@ -45,8 +45,9 @@ class CancelExpiredOrders extends Command
 
                         foreach ($items as $item) {
                             $product = $item->product()
-                                ->lockForUpdate()
-                                ->first();
+                                        ->withTrashed()
+                                        ->lockForUpdate()
+                                        ->first();
 
                             if ($product) {
                                 $product->increment(

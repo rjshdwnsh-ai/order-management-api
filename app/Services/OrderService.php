@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Jobs\SendOrderConfirmationEmail;
 use App\Enums\OrderStatus;
 use App\Models\Order;
 use App\Models\OrderItem;
@@ -113,6 +114,8 @@ class OrderService
                     ''
                 ),
             ]);
+
+            SendOrderConfirmationEmail::dispatch($order)->afterCommit();
 
             return $order->load('orderItems.product');
         });

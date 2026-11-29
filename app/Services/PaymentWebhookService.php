@@ -36,7 +36,7 @@ class PaymentWebhookService
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            if ((float) $order->total_amount !== (float) $data['amount']) {
+            if ($this->amountInCents($order->total_amount) !== $this->amountInCents($data['amount'])) {
                 throw ValidationException::withMessages([
                     'amount' => ['Payment amount does not match the order total.'],
                 ]);
@@ -65,5 +65,15 @@ class PaymentWebhookService
                 'duplicate' => false,
             ];
         });
+    }
+
+    private function amountInCents(string|int|float $amount): int
+    {
+        $parts = explode('.', (string) $amount, 2);
+
+        $whole = (int) $parts[0];
+        $fraction = str_pad($parts[1] ?? '', 2, '0');
+
+        return ($whole * 100) + (int) substr($fraction, 0, 2);
     }
 }

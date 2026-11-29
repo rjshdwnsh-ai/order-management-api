@@ -33,7 +33,7 @@ class PaymentWebhookRequest extends FormRequest
         return [
             'order_id' => ['required', 'integer', 'exists:orders,id'],
             'transaction_id' => ['required', 'string', 'max:150'],
-            'amount' => ['required', 'numeric', 'gt:0'],
+            'amount' => ['required', 'numeric', 'gt:0', 'decimal:0,2'],
         ];
     }
 }
