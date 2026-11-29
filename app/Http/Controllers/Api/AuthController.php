@@ -21,6 +21,8 @@ class AuthController extends Controller
             'password' => $request->validated('password'),
         ]);
 
+        $user->refresh();
+
         $token = $user->createToken('auth-token')->plainTextToken;
 
         return response()->json([
